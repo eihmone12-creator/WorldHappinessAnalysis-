@@ -1,0 +1,7 @@
+,Variable,Pearson r,P-value,Significant,Strength,Direction,Spearman ρ,N
+0,Gdp Per Capita,0.2097,0.0,True,Weak,Positive,0.4689,751
+1,Social Support,0.4778,0.0,True,Moderate,Positive,0.5289,751
+2,Life Expectancy,0.1473,5.1e-05,True,Weak,Positive,0.4532,750
+3,Freedom,0.3849,0.0,True,Moderate,Positive,0.3836,751
+4,Generosity,0.0218,0.55066,False,Very Weak,Positive,0.0132,753
+5,Corruption,-0.0362,0.321917,False,Very Weak,Negative,-0.0114,752

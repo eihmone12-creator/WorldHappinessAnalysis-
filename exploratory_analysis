@@ -1,0 +1,448 @@
+
+import pandas as pd
+import numpy as np
+import glob
+import re
+from scipy.stats import pearsonr, spearmanr, ttest_ind
+import warnings
+warnings.filterwarnings('ignore')
+
+print("=" * 80)
+print("COMPLETE WORLD HAPPINESS REPORT ANALYSIS")
+print("2015-2025")
+print("=" * 80)
+
+# ============================================
+# STEP 1: LOAD ALL DATA PROPERLY
+# ============================================
+
+print("\n[STEP 1] Loading all WHR data files...")
+
+all_data = []
+
+# Process files by year
+files = {
+    2015: '2015_WHR.xlsx',
+    2016: '2016_WHR.xlsx', 
+    2017: '2017_WHR.xlsx',
+    2018: '2018_WHR.xlsx',
+    2019: '2019_WHR.xlsx',
+    2020: 'WHR20_Data_Figure_2.1.xlsx',
+    2021: 'WHR21_Data_Figure_2.1.xlsx',
+    2022: 'WHR22_Data_Figure_2.1.xlsx',
+    2023: 'WHR23_Data_Figure_2.1.xlsx',
+    2024: 'WHR24_Data_Figure_2.1.xlsx',
+    2025: 'WHR25_Data_Figure_2.1v3.xlsx',
+    2025: 'WHR26_Data_Figure_2.1.xlsx'
+}
+
+for year, filename in files.items():
+    try:
+        print(f"  Loading {filename}...")
+        df = pd.read_excel(filename)
+        
+        # Check if this is 2020-2025 format (has multiple rows)
+        if year >= 2020:
+            # Extract the relevant columns
+            if 'Country name' in df.columns:
+                country_col = 'Country name'
+            elif 'Country' in df.columns:
+                country_col = 'Country'
+            else:
+                country_col = df.columns[0]
+            
+            # Create dataframe for this year
+            year_df = pd.DataFrame()
+            year_df['country'] = df[country_col]
+            year_df['year'] = year
+            year_df['region'] = df['Regional indicator'] if 'Regional indicator' in df.columns else 'Unknown'
+            year_df['happiness_score'] = df['Ladder score'] if 'Ladder score' in df.columns else np.nan
+            year_df['gdp_per_capita'] = df['Logged GDP per capita'] if 'Logged GDP per capita' in df.columns else np.nan
+            year_df['social_support'] = df['Social support'] if 'Social support' in df.columns else np.nan
+            year_df['life_expectancy'] = df['Healthy life expectancy'] if 'Healthy life expectancy' in df.columns else np.nan
+            year_df['freedom'] = df['Freedom to make life choices'] if 'Freedom to make life choices' in df.columns else np.nan
+            year_df['generosity'] = df['Generosity'] if 'Generosity' in df.columns else np.nan
+            year_df['corruption'] = df['Perceptions of corruption'] if 'Perceptions of corruption' in df.columns else np.nan
+            
+            all_data.append(year_df)
+            print(f"    ✓ Loaded {len(year_df)} countries for {year}")
+        
+        else:  # 2015-2019 format (single row per file - need to check actual structure)
+            # For 2015-2017, the data might be in a different format
+            # Let's check what columns are available
+            print(f"    Columns available: {df.columns.tolist()[:5]}...")
+            
+            # Try to find the happiness score column
+            if 'Happiness Score' in df.columns:
+                # Single row format
+                row_data = {
+                    'country': df['Country'].iloc[0] if 'Country' in df.columns else 'Unknown',
+                    'year': year,
+                    'region': df['Region'].iloc[0] if 'Region' in df.columns else 'Unknown',
+                    'happiness_score': df['Happiness Score'].iloc[0] if 'Happiness Score' in df.columns else np.nan,
+                    'gdp_per_capita': np.nan,  # These years don't have detailed data in the same format
+                    'social_support': np.nan,
+                    'life_expectancy': np.nan,
+                    'freedom': np.nan,
+                    'generosity': df['Generosity'].iloc[0] if 'Generosity' in df.columns else np.nan,
+                    'corruption': df['Trust (Government Corruption)'].iloc[0] if 'Trust (Government Corruption)' in df.columns else np.nan
+                }
+                all_data.append(pd.DataFrame([row_data]))
+                print(f"    ✓ Loaded data for {year}")
+            
+            elif 'Score' in df.columns and 'Country or region' in df.columns:
+                # 2018-2019 format (multiple rows)
+                year_df = pd.DataFrame()
+                year_df['country'] = df['Country or region']
+                year_df['year'] = year
+                year_df['region'] = 'Unknown'
+                year_df['happiness_score'] = df['Score']
+                year_df['gdp_per_capita'] = df['GDP per capita'] if 'GDP per capita' in df.columns else np.nan
+                year_df['social_support'] = df['Social support'] if 'Social support' in df.columns else np.nan
+                year_df['life_expectancy'] = df['Healthy life expectancy'] if 'Healthy life expectancy' in df.columns else np.nan
+                year_df['freedom'] = df['Freedom to make life choices'] if 'Freedom to make life choices' in df.columns else np.nan
+                year_df['generosity'] = df['Generosity'] if 'Generosity' in df.columns else np.nan
+                year_df['corruption'] = df['Perceptions of corruption'] if 'Perceptions of corruption' in df.columns else np.nan
+                
+                all_data.append(year_df)
+                print(f"    ✓ Loaded {len(year_df)} countries for {year}")
+    
+    except FileNotFoundError:
+        print(f"    ✗ File not found: {filename}")
+    except Exception as e:
+        print(f"    ✗ Error loading {filename}: {e}")
+
+# Combine all data
+if all_data:
+    master_df = pd.concat(all_data, ignore_index=True)
+    print(f"\n✓ Combined dataset: {len(master_df)} rows, {len(master_df.columns)} columns")
+    print(f"✓ Years covered: {sorted(master_df['year'].unique())}")
+    print(f"✓ Countries: {master_df['country'].nunique()}")
+else:
+    print("\n❌ No data loaded!")
+    exit()
+
+# ============================================
+# STEP 2: DATA CLEANING
+# ============================================
+
+print("\n[STEP 2] Data Cleaning...")
+
+# Remove rows with missing happiness scores
+initial_rows = len(master_df)
+master_df = master_df.dropna(subset=['happiness_score'])
+print(f"  Removed {initial_rows - len(master_df)} rows with missing happiness scores")
+
+# Convert columns to numeric where needed
+numeric_cols = ['happiness_score', 'gdp_per_capita', 'social_support', 
+                'life_expectancy', 'freedom', 'generosity', 'corruption']
+for col in numeric_cols:
+    if col in master_df.columns:
+        master_df[col] = pd.to_numeric(master_df[col], errors='coerce')
+
+# Save cleaned data
+master_df.to_csv('whr_clean_panel_2015_2025.csv', index=False)
+print(f"✓ Saved cleaned data to 'whr_clean_panel_2015_2025.csv'")
+
+# ============================================
+# STEP 3: DESCRIPTIVE STATISTICS
+# ============================================
+
+print("\n" + "=" * 80)
+print("STEP 3: DESCRIPTIVE STATISTICS")
+print("=" * 80)
+
+# Available variables for analysis
+analysis_vars = ['happiness_score', 'gdp_per_capita', 'social_support', 
+                 'life_expectancy', 'freedom', 'generosity', 'corruption']
+available_vars = [var for var in analysis_vars if var in master_df.columns and master_df[var].notna().any()]
+
+print(f"\nAnalyzing variables: {available_vars}")
+
+# Global statistics
+print("\n📊 GLOBAL DESCRIPTIVE STATISTICS (2015-2025)")
+print("-" * 60)
+global_stats = master_df[available_vars].describe()
+print(global_stats.round(4))
+
+# Additional statistics
+print("\n📈 ADDITIONAL STATISTICS")
+print("-" * 60)
+additional_stats = pd.DataFrame({
+    'Variance': master_df[available_vars].var(),
+    'Std Deviation': master_df[available_vars].std(),
+    'Skewness': master_df[available_vars].skew(),
+    'Kurtosis': master_df[available_vars].kurtosis(),
+    'Range': master_df[available_vars].max() - master_df[available_vars].min(),
+    'CV (%)': (master_df[available_vars].std() / master_df[available_vars].mean()) * 100
+})
+print(additional_stats.round(4))
+
+# Yearly statistics
+print("\n📅 YEARLY HAPPINESS STATISTICS")
+print("-" * 60)
+yearly_stats = master_df.groupby('year')['happiness_score'].agg([
+    'mean', 'median', 'std', 'min', 'max', 'count'
+]).round(4)
+print(yearly_stats)
+
+# Year-over-year change
+yearly_stats['YoY_change'] = yearly_stats['mean'].pct_change() * 100
+print("\n📈 YEAR-OVER-YEAR CHANGES:")
+print(yearly_stats[['mean', 'YoY_change']].round(2))
+
+# Best and worst years
+best_year = yearly_stats['mean'].idxmax()
+worst_year = yearly_stats['mean'].idxmin()
+print(f"\n🏆 Happiest year: {best_year} (Score: {yearly_stats.loc[best_year, 'mean']:.3f})")
+print(f"📉 Least happy year: {worst_year} (Score: {yearly_stats.loc[worst_year, 'mean']:.3f})")
+
+# ============================================
+# STEP 4: REGIONAL ANALYSIS
+# ============================================
+
+if 'region' in master_df.columns:
+    print("\n" + "=" * 80)
+    print("STEP 4: REGIONAL ANALYSIS")
+    print("=" * 80)
+    
+    # Clean region names
+    master_df['region'] = master_df['region'].replace('Western Europe', 'Western Europe')
+    
+    regional_stats = master_df.groupby('region')['happiness_score'].agg([
+        'mean', 'median', 'std', 'count'
+    ]).round(4).sort_values('mean', ascending=False)
+    
+    print("\n🌍 REGIONAL HAPPINESS RANKINGS:")
+    print(regional_stats)
+    
+    # Top and bottom regions
+    print(f"\n🏆 Happiest region: {regional_stats.index[0]} ({regional_stats.iloc[0]['mean']:.3f})")
+    print(f"📉 Least happy region: {regional_stats.index[-1]} ({regional_stats.iloc[-1]['mean']:.3f})")
+
+# ============================================
+# STEP 5: CORRELATION ANALYSIS
+# ============================================
+
+print("\n" + "=" * 80)
+print("STEP 5: CORRELATION ANALYSIS")
+print("=" * 80)
+
+# Pearson correlation
+print("\n📈 PEARSON CORRELATION MATRIX")
+print("-" * 60)
+pearson_corr = master_df[available_vars].corr(method='pearson')
+print(pearson_corr.round(4))
+
+# Spearman correlation
+print("\n📊 SPEARMAN CORRELATION MATRIX")
+print("-" * 60)
+spearman_corr = master_df[available_vars].corr(method='spearman')
+print(spearman_corr.round(4))
+
+# Significance tests with happiness
+print("\n🔬 CORRELATION SIGNIFICANCE TESTS (with Happiness Score)")
+print("-" * 80)
+
+significance_results = []
+
+for var in available_vars:
+    if var != 'happiness_score':
+        clean_data = master_df[['happiness_score', var]].dropna()
+        
+        if len(clean_data) > 10:  # Need sufficient data
+            # Pearson test
+            pearson_r, pearson_p = pearsonr(clean_data['happiness_score'], clean_data[var])
+            
+            # Spearman test
+            spearman_r, spearman_p = spearmanr(clean_data['happiness_score'], clean_data[var])
+            
+            # Interpret strength
+            abs_r = abs(pearson_r)
+            if abs_r >= 0.7:
+                strength = "Very Strong"
+            elif abs_r >= 0.5:
+                strength = "Strong"
+            elif abs_r >= 0.3:
+                strength = "Moderate"
+            elif abs_r >= 0.1:
+                strength = "Weak"
+            else:
+                strength = "Very Weak"
+            
+            direction = "Positive" if pearson_r > 0 else "Negative"
+            
+            significance_results.append({
+                'Variable': var.replace('_', ' ').title(),
+                'Pearson r': round(pearson_r, 4),
+                'P-value': round(pearson_p, 6),
+                'Significant': pearson_p < 0.05,
+                'Strength': strength,
+                'Direction': direction,
+                'Spearman ρ': round(spearman_r, 4),
+                'N': len(clean_data)
+            })
+
+sig_df = pd.DataFrame(significance_results)
+print(sig_df.to_string(index=False))
+
+# Summary of correlations with happiness
+print("\n💡 KEY FINDINGS - CORRELATIONS WITH HAPPINESS:")
+print("-" * 60)
+
+sig_df_sorted = sig_df.sort_values('Pearson r', ascending=False)
+
+print("\n✅ POSITIVE CORRELATIONS (strongest to weakest):")
+positive = sig_df_sorted[sig_df_sorted['Pearson r'] > 0]
+for _, row in positive.iterrows():
+    print(f"  • {row['Variable']}: r = {row['Pearson r']:.4f} ({row['Strength']}, p={row['P-value']:.6f})")
+
+if len(sig_df_sorted[sig_df_sorted['Pearson r'] < 0]) > 0:
+    print("\n❌ NEGATIVE CORRELATIONS (strongest to weakest):")
+    negative = sig_df_sorted[sig_df_sorted['Pearson r'] < 0]
+    for _, row in negative.iterrows():
+        print(f"  • {row['Variable']}: r = {row['Pearson r']:.4f} ({row['Strength']}, p={row['P-value']:.6f})")
+
+# ============================================
+# STEP 6: HYPOTHESIS TESTS
+# ============================================
+
+print("\n" + "=" * 80)
+print("STEP 6: HYPOTHESIS TESTS")
+print("=" * 80)
+
+# Test 1: COVID-19 impact (2019 vs 2021)
+print("\n📉 HYPOTHESIS TEST 1: COVID-19 Impact on Happiness")
+print("-" * 60)
+
+if 2019 in master_df['year'].values and 2021 in master_df['year'].values:
+    pre_covid = master_df[master_df['year'] == 2019]['happiness_score'].dropna()
+    post_covid = master_df[master_df['year'] == 2021]['happiness_score'].dropna()
+    
+    if len(pre_covid) > 0 and len(post_covid) > 0:
+        t_stat, p_value = ttest_ind(pre_covid, post_covid)
+        
+        print(f"  Pre-COVID (2019): mean = {pre_covid.mean():.4f}, n = {len(pre_covid)}")
+        print(f"  Post-COVID (2021): mean = {post_covid.mean():.4f}, n = {len(post_covid)}")
+        print(f"  Difference: {post_covid.mean() - pre_covid.mean():.4f}")
+        print(f"  T-statistic: {t_stat:.4f}")
+        print(f"  P-value: {p_value:.6f}")
+        print(f"  Significant at α=0.05: {'✓ YES' if p_value < 0.05 else '✗ NO'}")
+        
+        if p_value < 0.05:
+            change = "INCREASED" if post_covid.mean() > pre_covid.mean() else "DECREASED"
+            print(f"\n  → CONCLUSION: Happiness significantly {change} after COVID-19")
+        else:
+            print(f"\n  → CONCLUSION: No significant change in happiness due to COVID-19")
+
+# Test 2: GDP difference between happy and unhappy countries
+if 'gdp_per_capita' in available_vars:
+    print("\n📊 HYPOTHESIS TEST 2: GDP Comparison (Top 25% vs Bottom 25% Happiness)")
+    print("-" * 60)
+    
+    happiness_75th = master_df['happiness_score'].quantile(0.75)
+    happiness_25th = master_df['happiness_score'].quantile(0.25)
+    
+    high_happiness = master_df[master_df['happiness_score'] >= happiness_75th]['gdp_per_capita'].dropna()
+    low_happiness = master_df[master_df['happiness_score'] <= happiness_25th]['gdp_per_capita'].dropna()
+    
+    if len(high_happiness) > 0 and len(low_happiness) > 0:
+        t_stat, p_value = ttest_ind(high_happiness, low_happiness)
+        
+        print(f"  Happy countries (top 25%): GDP mean = {high_happiness.mean():.4f}, n = {len(high_happiness)}")
+        print(f"  Unhappy countries (bottom 25%): GDP mean = {low_happiness.mean():.4f}, n = {len(low_happiness)}")
+        print(f"  GDP difference: {high_happiness.mean() - low_happiness.mean():.4f}")
+        print(f"  T-statistic: {t_stat:.4f}")
+        print(f"  P-value: {p_value:.6f}")
+        print(f"  Significant at α=0.05: {'✓ YES' if p_value < 0.05 else '✗ NO'}")
+        
+        if p_value < 0.05:
+            print(f"\n  → CONCLUSION: GDP is significantly higher in happier countries")
+
+# ============================================
+# STEP 7: COUNTRY RANKINGS
+# ============================================
+
+print("\n" + "=" * 80)
+print("STEP 7: COUNTRY RANKINGS (Average 2015-2025)")
+print("=" * 80)
+
+country_avg = master_df.groupby('country')['happiness_score'].agg(['mean', 'std', 'count'])
+country_avg = country_avg[country_avg['count'] >= 3]  # At least 3 years of data
+country_avg = country_avg.sort_values('mean', ascending=False)
+
+print("\n🏆 TOP 10 HAPPIEST COUNTRIES:")
+for i, (country, row) in enumerate(country_avg.head(10).iterrows(), 1):
+    print(f"  {i}. {country}: {row['mean']:.4f} (±{row['std']:.4f})")
+
+print("\n📉 BOTTOM 10 LEAST HAPPY COUNTRIES:")
+for i, (country, row) in enumerate(country_avg.tail(10).iterrows(), 1):
+    print(f"  {i}. {country}: {row['mean']:.4f} (±{row['std']:.4f})")
+
+# ============================================
+# STEP 8: SAVE RESULTS
+# ============================================
+
+print("\n" + "=" * 80)
+print("STEP 8: SAVING RESULTS")
+print("=" * 80)
+
+# Save all outputs
+pearson_corr.to_csv('pearson_correlation_results.csv')
+spearman_corr.to_csv('spearman_correlation_results.csv')
+sig_df.to_csv('correlation_significance_results.csv')
+yearly_stats.to_csv('yearly_happiness_trends.csv')
+country_avg.to_csv('country_rankings_complete.csv')
+global_stats.to_csv('descriptive_statistics_complete.csv')
+
+if 'region' in master_df.columns:
+    regional_stats.to_csv('regional_statistics_complete.csv')
+
+print("✓ Saved all results to CSV files:")
+print("  - pearson_correlation_results.csv")
+print("  - spearman_correlation_results.csv")
+print("  - correlation_significance_results.csv")
+print("  - yearly_happiness_trends.csv")
+print("  - country_rankings_complete.csv")
+print("  - descriptive_statistics_complete.csv")
+
+# ============================================
+# EXECUTIVE SUMMARY
+# ============================================
+
+print("\n" + "=" * 80)
+print("EXECUTIVE SUMMARY")
+print("=" * 80)
+
+print(f"""
+KEY FINDINGS:
+
+1. GLOBAL HAPPINESS OVERVIEW:
+   • Average happiness score: {master_df['happiness_score'].mean():.3f} (±{master_df['happiness_score'].std():.3f})
+   • Range: {master_df['happiness_score'].min():.3f} to {master_df['happiness_score'].max():.3f}
+   • Total observations: {len(master_df)}
+   • Countries analyzed: {master_df['country'].nunique()}
+   • Years analyzed: {master_df['year'].nunique()}
+
+2. STRONGEST PREDICTORS OF HAPPINESS:
+   • {sig_df.loc[sig_df['Pearson r'].idxmax(), 'Variable']}: r = {sig_df['Pearson r'].max():.4f} ({sig_df.loc[sig_df['Pearson r'].idxmax(), 'Strength']})
+   • {sig_df.loc[sig_df['Pearson r'].sort_values(ascending=False).index[1], 'Variable'] if len(sig_df) > 1 else 'N/A'}
+
+3. TEMPORAL TRENDS:
+   • Happiest year: {best_year} ({yearly_stats.loc[best_year, 'mean']:.3f})
+   • Least happy year: {worst_year} ({yearly_stats.loc[worst_year, 'mean']:.3f})
+   • Overall trend: {'Increasing' if yearly_stats['mean'].iloc[-1] > yearly_stats['mean'].iloc[0] else 'Decreasing'}
+
+4. REGIONAL INSIGHTS:
+   • Happiest region: {regional_stats.index[0] if 'region' in master_df.columns else 'N/A'}
+   • Most variable region: {regional_stats['std'].idxmax() if 'region' in master_df.columns else 'N/A'}
+
+5. STATISTICAL SIGNIFICANCE:
+   • Number of significant correlations: {len(sig_df[sig_df['Significant'] == True])}/{len(sig_df)}
+   • Strongest positive factor: {sig_df.loc[sig_df['Pearson r'].idxmax(), 'Variable']}
+   • Strongest negative factor: {sig_df.loc[sig_df['Pearson r'].idxmin(), 'Variable'] if len(sig_df[sig_df['Pearson r'] < 0]) > 0 else 'None'}
+""")
+
+print("\n" + "=" * 80)
+print("✅ ANALYSIS COMPLETE!")
+print("=" * 80)

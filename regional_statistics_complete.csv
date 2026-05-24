@@ -1,0 +1,12 @@
+region,mean,median,std,count
+North America and ANZ,7.1511,7.2031,0.1401,8
+Western Europe,6.9366,7.1241,0.6606,44
+Latin America and Caribbean,5.9458,6.0124,0.6692,41
+Central and Eastern Europe,5.9342,6.0269,0.5035,34
+East Asia,5.7627,5.7613,0.4318,12
+Unknown,5.4587,5.5254,1.1345,592
+Commonwealth of Independent States,5.4126,5.5054,0.4822,24
+Southeast Asia,5.3954,5.3689,0.6133,18
+Middle East and North Africa,5.2234,4.9026,0.9786,34
+South Asia,4.4586,4.8834,0.999,14
+Sub-Saharan Africa,4.4368,4.5711,0.6675,75

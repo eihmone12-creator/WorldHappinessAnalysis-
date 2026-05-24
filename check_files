@@ -1,0 +1,15 @@
+import os
+import glob
+
+print(f"Current directory: {os.getcwd()}")
+print("\nAll files in directory:")
+for file in os.listdir('.'):
+    print(f"  {file}")
+    
+print("\nExcel files only:")
+for file in glob.glob('*.xlsx'):
+    print(f"  {file}")
+    
+print("\nExcel files with xls extension:")
+for file in glob.glob('*.xls'):
+    print(f"  {file}")
